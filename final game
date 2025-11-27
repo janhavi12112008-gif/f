@@ -1,0 +1,305 @@
+import pygame
+import random
+import sys
+import math
+import time
+
+pygame.init()
+
+WIDTH, HEIGHT = 1000, 600
+WIN = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("Hangman")
+CLOCK = pygame.time.Clock()
+FPS = 60
+
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+SNOW_COLOR = (240, 240, 255)
+KEY_NORMAL = (70, 90, 140)
+KEY_USED = (40, 50, 80)
+KEY_BORDER = (25, 30, 40)
+GOLD = (255, 210, 70)
+GRAY = (180, 180, 180)
+
+FONT_BIG = pygame.font.SysFont("comicsansms", 56)
+FONT_MED = pygame.font.SysFont("comicsansms", 36)
+FONT_SMALL = pygame.font.SysFont("arial", 22)
+
+LEVEL1 = {
+    "Animals": ["elephant", "giraffe", "koala", "donkey", "hamster", "tortoise"],
+    "Countries": ["singapore", "sweden", "jamaica", "srilanka", "philippines", "india"],
+    "Food": ["lasagna", "risotto", "tiramisu", "samosa", "sushi", "biryani"],
+    "Movies": ["dangal", "rockstar", "sholay", "pk", "jab we met"]
+}
+
+
+LEVEL2 = [
+    "cut corners",
+    "blessing in disguise",
+    "elephant in the room",
+    "burning the midnight oil"
+]
+
+LEVEL3 = [
+   "draupadi","angad","abhimanyu","vishvamitra","jambvant","jatayu","shakuni"
+]
+
+MAX_WRONG = 6
+
+class Snowflake:
+    def __init__(self):
+        self.x = random.randint(0, WIDTH)
+        self.y = random.randint(-HEIGHT, 0)
+        self.speed = random.uniform(40, 120)
+        self.size = random.randint(2, 4)
+
+    def update(self, dt):
+        self.y += self.speed * dt
+        if self.y > HEIGHT:
+            self.__init__()
+
+    def draw(self):
+        pygame.draw.circle(WIN, SNOW_COLOR, (int(self.x), int(self.y)), self.size)
+
+SNOW = [Snowflake() for _ in range(120)]
+
+def draw_background(time_value):
+    t = (math.sin(time_value * 0.15) + 1) / 2
+    r1, g1, b1 = 10, 20, 60
+    r2, g2, b2 = 40, 10, 90
+    r = int(r1 + (r2 - r1) * t)
+    g = int(g1 + (g2 - g1) * t)
+    b = int(b1 + (b2 - b1) * t)
+
+    top = (r, g, b)
+    bottom = (r//2, g//2, b//2)
+
+    for y in range(HEIGHT):
+        ratio = y / HEIGHT
+        cr = int(top[0] + (bottom[0] - top[0]) * ratio)
+        cg = int(top[1] + (bottom[1] - top[1]) * ratio)
+        cb = int(top[2] + (bottom[2] - top[2]) * ratio)
+        pygame.draw.line(WIN, (cr, cg, cb), (0, y), (WIDTH, y))
+
+def make_keyboard():
+    keys = []
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    start_x, start_y = 60, 440
+    w, h, gap = 40, 40, 10
+    rows = [letters[:10], letters[10:19], letters[19:]]
+    y = start_y
+
+    for r in rows:
+        x = start_x
+        for ch in r:
+            keys.append((ch, pygame.Rect(x, y, w, h)))
+            x += w + gap
+        y += h + gap
+
+    return keys
+
+KEYS = make_keyboard()
+
+def draw_keyboard(guessed):
+    for ch, rect in KEYS:
+        used = ch in guessed
+        pygame.draw.rect(WIN, KEY_USED if used else KEY_NORMAL, rect, border_radius=6)
+        pygame.draw.rect(WIN, KEY_BORDER, rect, 2, border_radius=6)
+        text = FONT_SMALL.render(ch.upper(), True, WHITE if not used else GRAY)
+        WIN.blit(text, text.get_rect(center=rect.center))
+
+
+def draw_snowman(stage):
+    cx, cy = 750, 260 
+
+    
+    if stage >= 1:
+        pygame.draw.circle(WIN, WHITE, (cx, cy + 120), 60)  
+
+    
+    if stage >= 2:
+        pygame.draw.circle(WIN, WHITE, (cx, cy + 20), 50)  
+
+   
+    if stage >= 3:
+        pygame.draw.circle(WIN, WHITE, (cx, cy - 60), 40)  
+
+    
+    if stage >= 4:
+       
+        pygame.draw.circle(WIN, BLACK, (cx - 15, cy - 75), 6)
+        pygame.draw.circle(WIN, BLACK, (cx + 15, cy - 75), 6)
+       
+        pygame.draw.polygon(WIN, (255, 150, 50), [
+            (cx, cy - 60),
+            (cx + 30, cy - 55),
+            (cx, cy - 50)
+        ])
+
+   
+    if stage >= 5:
+        pygame.draw.line(WIN, (120, 70, 20), (cx - 50, cy + 10), (cx - 120, cy - 20), 8)
+        pygame.draw.line(WIN, (120, 70, 20), (cx + 50, cy + 10), (cx + 120, cy - 20), 8)
+        pygame.draw.rect(WIN, BLACK, (cx - 45, cy - 105, 90, 12))
+       
+        pygame.draw.rect(WIN, BLACK, (cx - 30, cy - 155, 60, 50))
+
+
+   
+    if stage >= 6:
+        
+        pygame.draw.rect(WIN, BLACK, (cx - 45, cy - 105, 90, 12))
+       
+        pygame.draw.rect(WIN, BLACK, (cx - 30, cy - 155, 60, 50))
+
+
+
+def draw_word(word, guessed):
+    display = ""
+    for c in word:
+        if c == " ":
+            display += "   "
+        elif c.lower() in guessed:
+            display += c.upper() + " "
+        else:
+            display += "_ "
+    text = FONT_MED.render(display, True, WHITE)
+    WIN.blit(text, (60, 160))
+
+
+def play_word(word, score):
+    guessed = set()
+    wrong = 0
+    time_val = 0
+
+    while True:
+        dt = CLOCK.tick(FPS) / 1000.0
+        time_val += dt
+
+        
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                mx, my = event.pos
+                for ch, rect in KEYS:
+                    if rect.collidepoint(mx, my) and ch not in guessed:
+                        guessed.add(ch)
+                        if ch not in word.lower():
+                            wrong += 1
+                            score -= 10
+                            print(score)
+                        else:
+                            score += 20
+                            print(score)
+
+    
+        if all(c == " " or c.lower() in guessed for c in word):
+            
+            return "win", score
+
+        
+        if wrong >= MAX_WRONG:
+            return "lose", score
+
+        
+        draw_background(time_val)
+        for s in SNOW:
+            s.update(dt)
+            s.draw()
+
+        draw_snowman(wrong)
+        draw_word(word, guessed)
+        draw_keyboard(guessed)
+
+        draw_text = FONT_SMALL.render(f"Score: {score}", True, GOLD)
+        WIN.blit(draw_text, (820, 20))
+
+        pygame.display.flip()
+
+def choose_category():
+    cats = list(LEVEL1.keys())
+    buttons = []
+
+    for i, c in enumerate(cats):
+        rect = pygame.Rect(100, 200 + i*70, 300, 60)
+        buttons.append((c, rect))
+
+    while True:
+        dt = CLOCK.tick(FPS)
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit(); sys.exit()
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                mx, my = event.pos
+                for c, r in buttons:
+                    if r.collidepoint(mx, my):
+                        return c
+
+        draw_background(pygame.time.get_ticks()/1000)
+        for s in SNOW:
+            s.update(dt/1000)
+            s.draw()
+
+        title = FONT_BIG.render("Level 1 - Choose Category", True, GOLD)
+        WIN.blit(title, (80, 80))
+
+        for c, r in buttons:
+            pygame.draw.rect(WIN, (90, 40, 100), r, border_radius=12)
+            pygame.draw.rect(WIN, WHITE, r, 2, border_radius=12)
+            WIN.blit(FONT_MED.render(c, True, WHITE), (r.x+20, r.y+10))
+
+        pygame.display.flip()
+
+def main_menu():
+    score = 0
+
+    while True:
+        dt = CLOCK.tick(FPS)
+        t = pygame.time.get_ticks()/1000
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit(); sys.exit()
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                mx, my = event.pos
+
+                if 120 <= mx <= 420 and 200 <= my <= 260:
+                    cat = choose_category()
+                    word = random.choice(LEVEL1[cat])
+                    res, score = play_word(word, score)
+
+                if 120 <= mx <= 420 and 280 <= my <= 340:
+                    word = random.choice(LEVEL2)
+                    res, score = play_word(word, score)
+
+                if 120 <= mx <= 420 and 360 <= my <= 420:
+                    word = random.choice(LEVEL3)
+                    res, score = play_word(word, score)
+
+        
+        draw_background(t)
+        for s in SNOW:
+            s.update(dt/1000)
+            s.draw()
+
+        WIN.blit(FONT_BIG.render("HANGMAN", True, GOLD), (80, 70))
+       
+
+        
+        for i, txt in enumerate(["Level 1", "Level 2", "Level 3"]):
+            r = pygame.Rect(120, 200 + i*80, 300, 60)
+            pygame.draw.rect(WIN, (120, 60, 140), r, border_radius=12)
+            pygame.draw.rect(WIN, WHITE, r, 2, border_radius=12)
+            WIN.blit(FONT_MED.render(txt, True, WHITE), (r.x+20, r.y+10))
+
+        WIN.blit(FONT_SMALL.render(f"Score: {score}", True, GOLD), (820, 20))
+
+        pygame.display.flip()
+
+
+if __name__ == "__main__":
+    main_menu()
